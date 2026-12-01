@@ -52,11 +52,17 @@ export async function atualizarStatusDenuncia(
   id: number,
   status: DenunciaStatus,
 ): Promise<void> {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('denuncias')
     .update({ status, updated_at: new Date().toISOString() })
     .eq('id', id)
+    .select('id')
   if (error) throw new Error(`Erro ao atualizar status: ${error.message}`)
+  if (!data?.length) {
+    throw new Error(
+      'Não foi possível alterar o estado. Verifique o âmbito da sua faculdade.',
+    )
+  }
 }
 
 export async function atribuirResponsavel(

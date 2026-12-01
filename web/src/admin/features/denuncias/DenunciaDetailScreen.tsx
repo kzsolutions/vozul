@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -24,10 +25,16 @@ import {
   CardTitle,
   Skeleton,
   Separator,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   StatusBadge,
 } from '../../components/ui'
 import { useAuth } from '../../lib/auth'
 import {
+  atualizarStatusDenuncia,
   listarEvidencias,
   obterDenuncia,
   obterUrlAssinada,
@@ -35,14 +42,16 @@ import {
 import { obterPerfil } from '../../lib/api/profiles'
 import { registrarAcesso } from '../../lib/api/historico'
 import { formatarDataHora } from '../../lib/format'
+import { STATUS_DENUNCIA } from '../../lib/constants'
 import { isImagem } from '../../lib/detect'
-import type { Evidencia } from '../../../lib/types'
+import type { DenunciaStatus, Evidencia } from '../../../lib/types'
 import { EvidenceViewer } from './EvidenceViewer'
 
 export function DenunciaDetailScreen() {
   const { id } = useParams()
   const denunciaId = Number(id)
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { profile: admin, isSuperAdmin } = useAuth()
   const [provaAtiva, setProvaAtiva] = useState<Evidencia | null>(null)
   const acessoRegistado = useRef(false)
@@ -90,6 +99,26 @@ export function DenunciaDetailScreen() {
   }, [admin, denuncia])
 
   const chatSomenteLeitura = isSuperAdmin
+
+  const alterarStatus = useMutation({
+    mutationFn: (status: DenunciaStatus) => atualizarStatusDenuncia(denunciaId, status),
+    onSuccess: (_data, novoStatus) => {
+      toast.success('Estado da denúncia atualizado')
+      void queryClient.invalidateQueries({ queryKey: ['denuncia', denunciaId] })
+      void queryClient.invalidateQueries({ queryKey: ['denuncias-lista'] })
+      void queryClient.invalidateQueries({ queryKey: ['conversas'] })
+      if (admin && denuncia) {
+        void registrarAcesso({
+          usuarioId: admin.id,
+          acao: 'Alteração de estado da denúncia',
+          recurso: 'denuncias',
+          registroId: denuncia.codigo,
+          detalhes: `${denuncia.status} → ${novoStatus}`,
+        })
+      }
+    },
+    onError: (erro: Error) => toast.error(erro.message),
+  })
 
   if (isError) {
     return (
@@ -164,12 +193,26 @@ export function DenunciaDetailScreen() {
                   <CardTitle className="text-base">Gestão</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <p className="text-xs text-muted-foreground">
-                    Consulta em modo de leitura: o estado e os anexos não podem ser alterados.
-                  </p>
                   <div className="space-y-1">
-                    <p className="text-xs font-medium text-muted-foreground">Estado atual</p>
-                    <StatusBadge status={denuncia.status} />
+                    <p className="text-xs font-medium text-muted-foreground">Alterar estado</p>
+                    <Select
+                      value={denuncia.status}
+                      disabled={alterarStatus.isPending}
+                      onValueChange={(valor) =>
+                        alterarStatus.mutate(valor as DenunciaStatus)
+                      }
+                    >
+                      <SelectTrigger aria-label="Alterar estado da denúncia">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {STATUS_DENUNCIA.map((status) => (
+                          <SelectItem key={status} value={status}>
+                            {status}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="space-y-1">
                     <p className="text-xs font-medium text-muted-foreground">Responsável</p>
